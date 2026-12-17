@@ -168,9 +168,10 @@ impl NodeCredentials {
         let credentials: Self =
             serde_json::from_str(&contents).map_err(|_| IdentityError::Invalid)?;
         if credentials.node_token.len() != 43
-            || !credentials.node_token.bytes().all(|byte| {
-                byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-'
-            })
+            || !credentials
+                .node_token
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
         {
             return Err(IdentityError::Invalid);
         }
@@ -468,9 +469,10 @@ pub fn rotate_credentials(credentials_path: &Path) -> Result<String, AgentError>
         .json()?;
     if response.node_id != credentials.node_id
         || response.node_token.len() != 43
-        || !response.node_token.bytes().all(|byte| {
-            byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-'
-        })
+        || !response
+            .node_token
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
     {
         return Err(AgentError::InvalidServerResponse);
     }
@@ -511,7 +513,9 @@ fn write_private_replace(path: &Path, bytes: &[u8]) -> Result<(), IdentityError>
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
-    let mut file = options.open(&temporary).map_err(|_| IdentityError::Storage)?;
+    let mut file = options
+        .open(&temporary)
+        .map_err(|_| IdentityError::Storage)?;
     if file.write_all(bytes).is_err() || file.sync_all().is_err() {
         let _ = fs::remove_file(&temporary);
         return Err(IdentityError::Storage);
