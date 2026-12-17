@@ -1,0 +1,17 @@
+[Unit]
+Description=NELRoot Cloud provider heartbeat
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=nelroot-cloud
+Group=nelroot-cloud
+ExecStart=/usr/local/bin/nelroot-cloud-node heartbeat
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/nelroot-cloud
+RestrictSUIDSGID=true
+LockPersonality=true
