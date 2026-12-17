@@ -10,7 +10,7 @@ This audit covers Cloudflare services considered for the NELRoot Cloud control p
 | Service | Free availability | Published free allowance / billing note | NELRoot decision |
 |---|---|---|---|
 | Workers | Yes | 100,000 requests/day, 10 ms CPU per invocation, 128 MB memory. Daily quota exhaustion causes requests to fail. | **Use Free only.** Keep handlers lightweight; do not upgrade automatically. |
-| Pages static assets | Yes | Static asset requests are free and unlimited. Free builds have a monthly build quota. | **Use for dashboard/docs.** Avoid Functions unless necessary. |
+| Pages static assets | Yes | Static asset requests are free and unlimited; Free allows 500 builds/month, one concurrent build, and up to 20,000 files per site. | **Use for dashboard/docs.** Avoid Functions unless necessary. |
 | Pages Functions | Yes, under Workers Free | Function requests share Workers Free daily request and CPU limits. | **Optional.** Treat as Workers, not unlimited Pages hosting. |
 | D1 | Yes | 5 GB total storage, 5 million rows read/day, 100,000 rows written/day; queries stop when daily limits are reached. | **Optional alternative** to Neon for small metadata workloads. |
 | Workers KV | Yes | 1 GB storage; 100,000 reads/day; 1,000 writes, deletes, and list operations/day. | **Cache/config only**, not authoritative relational storage. |
@@ -49,6 +49,7 @@ This audit covers Cloudflare services considered for the NELRoot Cloud control p
 
 - [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/)
 - [Workers limits](https://developers.cloudflare.com/workers/platform/limits/)
+- [Pages limits (builds, files, domains)](https://developers.cloudflare.com/pages/platform/limits/)
 - [Pages Functions pricing](https://developers.cloudflare.com/pages/functions/pricing/)
 - [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/)
 - [D1 FAQ](https://developers.cloudflare.com/d1/reference/faq/)
