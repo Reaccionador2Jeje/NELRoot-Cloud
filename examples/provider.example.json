@@ -1,0 +1,7 @@
+{
+  "control_plane_url": "https://api.example.invalid",
+  "node_name": "my-community-node",
+  "max_cpu": 2,
+  "max_memory_mb": 2048,
+  "accept_workloads": false
+}
