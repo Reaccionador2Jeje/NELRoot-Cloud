@@ -3,7 +3,7 @@ name = "nelroot-cloud-node"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Community provider node preflight and identity for NELRoot Cloud"
+description = "Community provider node agent for NELRoot Cloud"
 
 [dependencies]
 serde.workspace = true
@@ -12,3 +12,5 @@ thiserror.workspace = true
 ed25519-dalek = { version = "2", features = ["rand_core"] }
 rand = "0.8"
 hex = "0.4"
+base64 = "0.22"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
