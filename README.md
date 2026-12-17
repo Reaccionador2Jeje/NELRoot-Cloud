@@ -50,7 +50,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 
 The API enrollment routes are implemented but require setup before they can be used:
 
-1. Apply `apps/api/migrations/0001_provider_nodes.sql` to the Neon database.
+1. Apply `apps/api/migrations/0001_provider_nodes.sql` and `0002_provider_federation.sql` to the Neon database, in order.
 2. Set `DATABASE_URL` as a secret for the Cloudflare Worker.
 3. Deploy the Worker and configure Cloudflare rate limiting for enrollment routes.
 
