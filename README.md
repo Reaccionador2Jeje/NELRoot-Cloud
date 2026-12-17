@@ -4,7 +4,7 @@ Community-powered Linux shell infrastructure.
 
 **Version:** 0.1.0 · **Status:** Early development
 
-NELRoot Cloud coordinates Linux shell requests across community-operated compute nodes. The control plane does not execute user workloads: Linux environments run on provider machines.
+NELRoot Cloud coordinates Linux shell infrastructure across independently operated community and professional provider towers. The control plane runs on managed cloud services and never depends on the maintainer's personal PC or phone. Linux runtimes are hosted by provider-operated machines.
 
 ## Goals
 
