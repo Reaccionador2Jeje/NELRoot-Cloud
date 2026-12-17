@@ -1,18 +1,22 @@
-//! Safe local preflight and capability reporting for community provider nodes.
-//!
-//! This crate does not execute tenant workloads or expose host commands. A local
-//! Ed25519 identity is generated for the future enrollment protocol; enrollment
-//! and workload acceptance remain disabled until the control plane is ready.
-
-use ed25519_dalek::SigningKey;
+//! Safe provider identity, preflight, and control-plane enrollment.
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+use ed25519_dalek::{Signer, SigningKey};
 use rand::rngs::OsRng;
 use serde::{Deserialize, Serialize};
-use std::{fs, path::{Path, PathBuf}};
+use std::{
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+};
 use thiserror::Error;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum NodeArchitecture { X86_64, Aarch64, Unsupported }
+pub enum NodeArchitecture {
+    X86_64,
+    Aarch64,
+    Unsupported,
+}
 
 impl NodeArchitecture {
     pub fn current() -> Self {
@@ -25,7 +29,10 @@ impl NodeArchitecture {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct NodeResources { pub logical_cpus: u16, pub memory_total_mb: u64 }
+pub struct NodeResources {
+    pub logical_cpus: u16,
+    pub memory_total_mb: u64,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct NodeCapabilities {
@@ -53,7 +60,9 @@ impl ProviderConfig {
             let host = authority.split(':').next().unwrap_or_default();
             (host == "localhost" || host == "127.0.0.1") && valid_authority(authority)
         });
-        if !(secure_remote || local_http) { return Err(ConfigError::InsecureControlPlane); }
+        if !(secure_remote || local_http) {
+            return Err(ConfigError::InsecureControlPlane);
+        }
         if self.node_name.trim().is_empty() || self.node_name.len() > 64 {
             return Err(ConfigError::InvalidNodeName);
         }
@@ -92,13 +101,14 @@ pub enum IdentityError {
     AlreadyExists,
     #[error("could not create or secure identity file")]
     Storage,
+    #[error("identity file is invalid or has an unsupported format")]
+    Invalid,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct NodeIdentity {
     pub format_version: u8,
     pub public_key_hex: String,
-    // Private material is serialized only to a permission-restricted local file.
     secret_key_hex: String,
 }
 
@@ -112,107 +122,293 @@ impl NodeIdentity {
         }
     }
 
+    pub fn sign_challenge(&self, challenge: &[u8]) -> Result<String, IdentityError> {
+        if self.format_version != 1 {
+            return Err(IdentityError::Invalid);
+        }
+        let secret = hex::decode(&self.secret_key_hex).map_err(|_| IdentityError::Invalid)?;
+        let secret: [u8; 32] = secret.try_into().map_err(|_| IdentityError::Invalid)?;
+        let signing_key = SigningKey::from_bytes(&secret);
+        if hex::encode(signing_key.verifying_key().to_bytes()) != self.public_key_hex {
+            return Err(IdentityError::Invalid);
+        }
+        Ok(hex::encode(signing_key.sign(challenge).to_bytes()))
+    }
+
+    pub fn load(path: &Path) -> Result<Self, IdentityError> {
+        let contents = fs::read_to_string(path).map_err(|_| IdentityError::Storage)?;
+        let identity: Self = serde_json::from_str(&contents).map_err(|_| IdentityError::Invalid)?;
+        if identity.format_version != 1 || identity.public_key_hex.len() != 64 {
+            return Err(IdentityError::Invalid);
+        }
+        Ok(identity)
+    }
+
     pub fn save_new(&self, path: &Path) -> Result<(), IdentityError> {
-        if path.exists() { return Err(IdentityError::AlreadyExists); }
-        let parent = path.parent().ok_or(IdentityError::Storage)?;
-        fs::create_dir_all(parent).map_err(|_| IdentityError::Storage)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(parent, fs::Permissions::from_mode(0o700))
-                .map_err(|_| IdentityError::Storage)?;
-        }
         let bytes = serde_json::to_vec_pretty(self).map_err(|_| IdentityError::Storage)?;
-        let mut options = fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        use std::io::Write;
-        let mut file = options.open(path).map_err(|e| {
-            if e.kind() == std::io::ErrorKind::AlreadyExists { IdentityError::AlreadyExists }
-            else { IdentityError::Storage }
-        })?;
-        file.write_all(&bytes).map_err(|_| IdentityError::Storage)?;
-        file.sync_all().map_err(|_| IdentityError::Storage)?;
-        Ok(())
+        write_private_new(path, &bytes)
     }
 }
 
-pub fn default_identity_path() -> Option<PathBuf> {
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NodeCredentials {
+    pub control_plane_url: String,
+    pub node_id: String,
+    pub node_token: String,
+}
+
+impl NodeCredentials {
+    pub fn save_new(&self, path: &Path) -> Result<(), IdentityError> {
+        let bytes = serde_json::to_vec_pretty(self).map_err(|_| IdentityError::Storage)?;
+        write_private_new(path, &bytes)
+    }
+
+    pub fn load(path: &Path) -> Result<Self, IdentityError> {
+        let contents = fs::read_to_string(path).map_err(|_| IdentityError::Storage)?;
+        serde_json::from_str(&contents).map_err(|_| IdentityError::Invalid)
+    }
+}
+
+fn write_private_new(path: &Path, bytes: &[u8]) -> Result<(), IdentityError> {
+    if path.exists() {
+        return Err(IdentityError::AlreadyExists);
+    }
+    let parent = path.parent().ok_or(IdentityError::Storage)?;
+    fs::create_dir_all(parent).map_err(|_| IdentityError::Storage)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(parent, fs::Permissions::from_mode(0o700))
+            .map_err(|_| IdentityError::Storage)?;
+    }
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::AlreadyExists {
+            IdentityError::AlreadyExists
+        } else {
+            IdentityError::Storage
+        }
+    })?;
+    file.write_all(bytes).map_err(|_| IdentityError::Storage)?;
+    file.sync_all().map_err(|_| IdentityError::Storage)?;
+    Ok(())
+}
+
+pub fn default_config_dir() -> Option<PathBuf> {
     #[cfg(windows)]
     let base = std::env::var_os("APPDATA").map(PathBuf::from)?;
     #[cfg(not(windows))]
     let base = std::env::var_os("HOME").map(PathBuf::from)?.join(".config");
-    Some(base.join("nelroot-cloud").join("node-identity.json"))
+    Some(base.join("nelroot-cloud"))
+}
+
+pub fn default_identity_path() -> Option<PathBuf> {
+    Some(default_config_dir()?.join("node-identity.json"))
+}
+
+pub fn default_credentials_path() -> Option<PathBuf> {
+    Some(default_config_dir()?.join("node-credentials.json"))
 }
 
 pub fn detect_capabilities() -> NodeCapabilities {
     let logical_cpus = std::thread::available_parallelism()
-        .map(|n| n.get().min(u16::MAX as usize) as u16).unwrap_or(1);
+        .map(|count| count.get().min(u16::MAX as usize) as u16)
+        .unwrap_or(1);
     NodeCapabilities {
         agent_version: env!("CARGO_PKG_VERSION").to_owned(),
         operating_system: std::env::consts::OS.to_owned(),
         architecture: NodeArchitecture::current(),
-        resources: NodeResources { logical_cpus, memory_total_mb: detect_memory_mb() },
+        resources: NodeResources {
+            logical_cpus,
+            memory_total_mb: detect_memory_mb(),
+        },
     }
 }
 
 fn detect_memory_mb() -> u64 {
-    fs::read_to_string("/proc/meminfo").unwrap_or_default().lines()
+    fs::read_to_string("/proc/meminfo")
+        .unwrap_or_default()
+        .lines()
         .find_map(|line| {
             let value = line.strip_prefix("MemTotal:")?.split_whitespace().next()?;
             value.parse::<u64>().ok().map(|kb| kb / 1024)
-        }).unwrap_or(0)
+        })
+        .unwrap_or(0)
 }
 
-pub fn load_config(path: &Path) -> Result<ProviderConfig, ConfigError> {
-    let contents = fs::read_to_string(path).map_err(|_| ConfigError::InvalidConfig)?;
-    let config: ProviderConfig = serde_json::from_str(&contents)
-        .map_err(|_| ConfigError::InvalidConfig)?;
+pub fn enroll(
+    control_plane_url: &str,
+    node_name: &str,
+    identity_path: &Path,
+    credentials_path: &Path,
+) -> Result<NodeCredentials, AgentError> {
+    let base = control_plane_url.trim().trim_end_matches('/');
+    let config = ProviderConfig {
+        control_plane_url: base.to_owned(),
+        node_name: node_name.to_owned(),
+        max_cpu: 1,
+        max_memory_mb: 512,
+        accept_workloads: false,
+    };
     config.validate()?;
-    Ok(config)
+    let identity = NodeIdentity::load(identity_path)?;
+    let client = reqwest::blocking::Client::builder()
+        .https_only(base.starts_with("https://"))
+        .timeout(std::time::Duration::from_secs(15))
+        .build()?;
+
+    let challenge_response: ChallengeResponse = client
+        .post(format!("{base}/v1/nodes/enrollment-challenges"))
+        .json(&serde_json::json!({ "public_key_hex": identity.public_key_hex }))
+        .send()?
+        .error_for_status()?
+        .json()?;
+    let challenge = URL_SAFE_NO_PAD.decode(&challenge_response.challenge)?;
+    if challenge.len() != 32 {
+        return Err(AgentError::InvalidServerResponse);
+    }
+    let signature_hex = identity.sign_challenge(&challenge)?;
+    let capabilities = detect_capabilities();
+    let response: EnrollmentResponse = client
+        .post(format!("{base}/v1/nodes/register"))
+        .json(&serde_json::json!({
+            "challenge_id": challenge_response.challenge_id,
+            "public_key_hex": identity.public_key_hex,
+            "signature_hex": signature_hex,
+            "name": node_name,
+            "capabilities": capabilities,
+        }))
+        .send()?
+        .error_for_status()?
+        .json()?;
+
+    let credentials = NodeCredentials {
+        control_plane_url: base.to_owned(),
+        node_id: response.node_id,
+        node_token: response.node_token,
+    };
+    credentials.save_new(credentials_path)?;
+    Ok(credentials)
+}
+
+pub fn heartbeat(credentials_path: &Path) -> Result<String, AgentError> {
+    let credentials = NodeCredentials::load(credentials_path)?;
+    let base = credentials.control_plane_url.trim_end_matches('/');
+    let client = reqwest::blocking::Client::builder()
+        .https_only(base.starts_with("https://"))
+        .timeout(std::time::Duration::from_secs(15))
+        .build()?;
+    let response: HeartbeatResponse = client
+        .post(format!("{base}/v1/nodes/heartbeat"))
+        .bearer_auth(&credentials.node_token)
+        .send()?
+        .error_for_status()?
+        .json()?;
+    Ok(response.status)
+}
+
+#[derive(Debug, Deserialize)]
+struct ChallengeResponse {
+    challenge_id: String,
+    challenge: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct EnrollmentResponse {
+    node_id: String,
+    node_token: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct HeartbeatResponse {
+    status: String,
+}
+
+#[derive(Debug, Error)]
+pub enum AgentError {
+    #[error(transparent)]
+    Config(#[from] ConfigError),
+    #[error(transparent)]
+    Identity(#[from] IdentityError),
+    #[error(transparent)]
+    Http(#[from] reqwest::Error),
+    #[error(transparent)]
+    Base64(#[from] base64::DecodeError),
+    #[error("control plane returned an invalid response")]
+    InvalidServerResponse,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
     fn config() -> ProviderConfig {
         ProviderConfig {
             control_plane_url: "https://cloud.example.test".into(),
-            node_name: "community-node".into(), max_cpu: 2,
-            max_memory_mb: 1024, accept_workloads: false,
+            node_name: "community-node".into(),
+            max_cpu: 2,
+            max_memory_mb: 1024,
+            accept_workloads: false,
         }
     }
 
-    #[test] fn rejects_plain_http_remote_control_plane() {
-        let mut value = config(); value.control_plane_url = "http://cloud.example.test".into();
+    #[test]
+    fn rejects_plain_http_remote_control_plane() {
+        let mut value = config();
+        value.control_plane_url = "http://cloud.example.test".into();
         assert_eq!(value.validate(), Err(ConfigError::InsecureControlPlane));
     }
-    #[test] fn allows_localhost_http_for_development() {
-        let mut value = config(); value.control_plane_url = "http://127.0.0.1:8787".into();
+
+    #[test]
+    fn allows_localhost_http_for_development() {
+        let mut value = config();
+        value.control_plane_url = "http://127.0.0.1:8787".into();
         assert!(value.validate().is_ok());
     }
-    #[test] fn rejects_lookalike_localhost_domain() {
-        let mut value = config(); value.control_plane_url = "http://localhost.attacker.invalid".into();
+
+    #[test]
+    fn rejects_lookalike_localhost_domain() {
+        let mut value = config();
+        value.control_plane_url = "http://localhost.attacker.invalid".into();
         assert_eq!(value.validate(), Err(ConfigError::InsecureControlPlane));
     }
-    #[test] fn rejects_empty_node_name() {
-        let mut value = config(); value.node_name = " ".into();
+
+    #[test]
+    fn rejects_empty_node_name() {
+        let mut value = config();
+        value.node_name = " ".into();
         assert_eq!(value.validate(), Err(ConfigError::InvalidNodeName));
     }
-    #[test] fn rejects_https_without_host() {
-        let mut value = config(); value.control_plane_url = "https:///path".into();
+
+    #[test]
+    fn rejects_https_without_host() {
+        let mut value = config();
+        value.control_plane_url = "https:///path".into();
         assert_eq!(value.validate(), Err(ConfigError::InsecureControlPlane));
     }
-    #[test] fn detects_supported_architecture() {
+
+    #[test]
+    fn detects_supported_architecture() {
         assert_ne!(NodeArchitecture::current(), NodeArchitecture::Unsupported);
     }
-    #[test] fn generated_identity_has_ed25519_public_key() {
+
+    #[test]
+    fn generated_identity_has_ed25519_public_key() {
         let identity = NodeIdentity::generate();
         assert_eq!(identity.public_key_hex.len(), 64);
         assert_eq!(identity.format_version, 1);
+    }
+
+    #[test]
+    fn generated_identity_signs_a_challenge() {
+        let identity = NodeIdentity::generate();
+        let signature = identity.sign_challenge(b"test-challenge").unwrap();
+        assert_eq!(signature.len(), 128);
     }
 }
