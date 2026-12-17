@@ -19,14 +19,22 @@ cargo run -p nelroot-cloud-node -- status
 cargo run -p nelroot-cloud-node -- identity
 ```
 
-The identity command creates an Ed25519 keypair locally under the user's configuration directory. On Unix, the configuration directory is created with owner-only permissions and the identity file uses mode `0600`. The private key is never printed; only the public key is shown. Existing identity files are never overwritten. Back up the identity file securely: losing it means the node must be enrolled again with a new identity.
+The identity command creates an Ed25519 keypair locally under the user's configuration directory. On Unix, the configuration directory is created with owner-only permissions and the identity file uses mode `0600`. The private key is never printed; only the public key is shown. Existing identity files are never overwritten.
 
-The JSON status output includes operating system, architecture, logical CPU count, total memory when available, and agent version. It does not collect usernames, hostnames, IP addresses, or file contents.
+## Control-plane enrollment milestone
 
-## Enrollment status
+The Worker API now contains a Neon-backed enrollment protocol:
 
-Local identity generation is groundwork only. The agent does not yet send keys to the API, register a node, send heartbeats, or accept workloads. The API remains fail-closed until durable identity storage, one-time enrollment challenges, credential rotation/revocation, quotas, and abuse controls are implemented.
+- one-time, five-minute Ed25519 challenges;
+- signature verification against the node's public key;
+- atomic challenge consumption and node creation;
+- random node-scoped bearer token returned once, with only its SHA-256 hash stored;
+- authenticated heartbeat endpoint and offline-by-default registration.
 
-## Registration protocol (planned)
+Apply `apps/api/migrations/0001_provider_nodes.sql` to the Neon database and configure `DATABASE_URL` as a Worker secret before using these routes. See [API v1](API.md).
 
-The control plane will issue a one-time enrollment challenge. The node will prove possession of its private key by signing that challenge, then receive a node-scoped revocable credential. Heartbeats will be authenticated and replay-resistant. Credentials must never be stored in source control or printed in logs.
+The Rust agent has not yet been wired to call these routes. Registration is not proof of isolation and does not enable workload execution.
+
+## Security gate
+
+Public workloads remain disabled until the isolation backend, resource limits, credential rotation/revocation, abuse controls, audit trail, and adversarial tests are implemented and reviewed. Rootless execution alone is not proof of isolation.
