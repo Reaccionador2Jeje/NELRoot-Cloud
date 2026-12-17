@@ -52,8 +52,13 @@ pub struct ProviderConfig {
 impl ProviderConfig {
     pub fn validate(&self) -> Result<(), ConfigError> {
         let url = self.control_plane_url.trim();
-        if !(url.starts_with("https://") || url.starts_with("http://localhost")
-            || url.starts_with("http://127.0.0.1")) {
+        let secure_remote = url.starts_with("https://");
+        let local_http = url.strip_prefix("http://").is_some_and(|rest| {
+            let authority = rest.split('/').next().unwrap_or_default();
+            let host = authority.split(':').next().unwrap_or_default();
+            host == "localhost" || host == "127.0.0.1"
+        });
+        if !(secure_remote || local_http) {
             return Err(ConfigError::InsecureControlPlane);
         }
         if self.node_name.trim().is_empty() || self.node_name.len() > 64 {
@@ -138,6 +143,13 @@ mod tests {
         let mut value = config();
         value.control_plane_url = "http://127.0.0.1:8787".into();
         assert!(value.validate().is_ok());
+    }
+
+    #[test]
+    fn rejects_lookalike_localhost_domain() {
+        let mut value = config();
+        value.control_plane_url = "http://localhost.attacker.invalid".into();
+        assert_eq!(value.validate(), Err(ConfigError::InsecureControlPlane));
     }
 
     #[test]
