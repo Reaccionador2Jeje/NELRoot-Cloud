@@ -118,10 +118,8 @@ impl NodeIdentity {
         fs::create_dir_all(parent).map_err(|_| IdentityError::Storage)?;
         #[cfg(unix)]
         {
-            use std::os::unix::fs::DirBuilderExt;
-            let mut builder = fs::DirBuilder::new();
-            builder.recursive(true).mode(0o700);
-            builder.create(parent).or_else(|_| Ok::<(), std::io::Error>(()))
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(parent, fs::Permissions::from_mode(0o700))
                 .map_err(|_| IdentityError::Storage)?;
         }
         let bytes = serde_json::to_vec_pretty(self).map_err(|_| IdentityError::Storage)?;
