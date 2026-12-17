@@ -10,6 +10,8 @@ Base path: `/v1`. TLS is mandatory. Node credentials are scoped to one provider 
 | POST | `/nodes/enrollment-challenges` | Issue a short-lived Ed25519 enrollment challenge |
 | POST | `/nodes/register` | Verify challenge signature and register a provider node |
 | POST | `/nodes/heartbeat` | Authenticate a node token and update its online status |
+| POST | `/nodes/credentials/rotate` | Replace the current node token; old token becomes invalid immediately |
+| POST | `/nodes/revoke` | Revoke this node's credentials and disable further heartbeats |
 
 All node routes above require the Neon schema in `apps/api/migrations/0001_provider_nodes.sql` and `DATABASE_URL` configured as a Worker secret. If the database is absent, the route fails closed with HTTP 503.
 
@@ -22,13 +24,13 @@ All node routes above require the Neon schema in `apps/api/migrations/0001_provi
 5. The API verifies the Ed25519 signature and atomically consumes the challenge while creating the node record.
 6. The API returns a random node-scoped bearer token once. Only its SHA-256 hash is stored in Neon. The provider must store the token with owner-only file permissions.
 
-Registration creates a node in `offline` state. A successful authenticated heartbeat changes it to `online`; heartbeats are rate-limited to one persisted update every 20 seconds. Unknown, revoked, or invalid tokens receive HTTP 401.
+Registration creates a node in `offline` state. A successful authenticated heartbeat changes it to `online`; heartbeats are rate-limited to one persisted update every 20 seconds. Unknown, revoked, or invalid tokens receive HTTP 401. The provider can rotate its own token with `POST /v1/nodes/credentials/rotate`; the previous token is invalidated atomically and the new token is returned once. A provider can permanently revoke its own node with `POST /v1/nodes/revoke`; revoked nodes cannot heartbeat or rotate credentials.
 
 ## Not enabled
 
 - Shell creation, process execution, terminal WebSockets, snapshots, and tenant access remain disabled.
 - Provider registration does not grant a node permission to execute user workloads.
-- Token rotation and a provider-facing revocation endpoint are not yet implemented; do not distribute enrollment credentials for production use until those controls are added.
+- There is no administrator listing or cross-node management endpoint. Each provider can only rotate or revoke the node represented by its own bearer token.
 - Configure Cloudflare rate limiting for the enrollment endpoints before exposing them publicly. The per-key challenge cooldown is not a global abuse-control system.
 
 ## Planned routes
