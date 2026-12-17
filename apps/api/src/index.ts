@@ -235,6 +235,49 @@ async function nodeHeartbeat(request: Request, env: Env): Promise<Response> {
   return json({ error: "unauthorized" }, 401);
 }
 
+async function rotateNodeToken(request: Request, env: Env): Promise<Response> {
+  const sql = getDatabase(env);
+  if (!sql) return unavailable("node_credentials");
+  const authorization = request.headers.get("authorization") ?? "";
+  const match = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(authorization);
+  if (!match) return json({ error: "unauthorized" }, 401);
+
+  const oldTokenHash = await sha256Hex(match[1]);
+  const newToken = toBase64Url(crypto.getRandomValues(new Uint8Array(32)));
+  const newTokenHash = await sha256Hex(newToken);
+  const updated = await sql`
+    UPDATE provider_nodes
+    SET token_hash = ${newTokenHash}
+    WHERE token_hash = ${oldTokenHash} AND revoked_at IS NULL
+    RETURNING id
+  `;
+  if (updated.length !== 1) return json({ error: "unauthorized" }, 401);
+
+  return json({
+    node_id: updated[0].id,
+    node_token: newToken,
+    token_notice: "The previous token is invalid immediately. Store this new token securely; it is shown once.",
+  });
+}
+
+async function revokeNode(request: Request, env: Env): Promise<Response> {
+  const sql = getDatabase(env);
+  if (!sql) return unavailable("node_revocation");
+  const authorization = request.headers.get("authorization") ?? "";
+  const match = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(authorization);
+  if (!match) return json({ error: "unauthorized" }, 401);
+
+  const tokenHash = await sha256Hex(match[1]);
+  const updated = await sql`
+    UPDATE provider_nodes
+    SET status = 'revoked', revoked_at = now()
+    WHERE token_hash = ${tokenHash} AND revoked_at IS NULL
+    RETURNING id
+  `;
+  if (updated.length !== 1) return json({ error: "unauthorized" }, 401);
+  return json({ node_id: updated[0].id, status: "revoked", workloads_enabled: false });
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
@@ -259,6 +302,12 @@ export default {
     }
     if (path === "/v1/nodes/heartbeat" && request.method === "POST") {
       return nodeHeartbeat(request, env);
+    }
+    if (path === "/v1/nodes/credentials/rotate" && request.method === "POST") {
+      return rotateNodeToken(request, env);
+    }
+    if (path === "/v1/nodes/revoke" && request.method === "POST") {
+      return revokeNode(request, env);
     }
 
     if (path === "/v1/shells" || path.startsWith("/v1/shells/")) {
