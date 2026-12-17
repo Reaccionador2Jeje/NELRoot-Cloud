@@ -17,11 +17,12 @@ NELRoot Cloud coordinates Linux shell requests across community-operated compute
 
 ## Current implementation
 
-- nelroot-cloud-core: shared domain types, shell lifecycle, resource limits, and request validation.
-- nelroot-cloud-node: read-only provider capability detection, configuration validation, local preflight CLI, and local Ed25519 identity generation.
-- apps/api: Cloudflare Workers health endpoint and explicit fail-closed responses for shell and node operations.
-- docs/: architecture, security, API, provider, and infrastructure cost documentation.
-- GitHub Actions: formatting, workspace tests, and Clippy.
+- `nelroot-cloud-core`: shared domain types, shell lifecycle, resource limits, and request validation.
+- `nelroot-cloud-node`: read-only provider capability detection, configuration validation, local preflight CLI, and local Ed25519 identity generation.
+- `apps/api`: Cloudflare Worker with health reporting, Neon-backed signed node-enrollment challenge/registration endpoints, and authenticated node heartbeats.
+- `apps/api/migrations`: PostgreSQL schema for provider enrollment and node records.
+- `docs/`: architecture, security, API, provider, and infrastructure cost documentation.
+- GitHub Actions: Rust formatting, workspace tests, Clippy, and Worker API type-checking.
 
 ### Run the node preflight
 
@@ -43,6 +44,16 @@ cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
+### Prepare the provider API
+
+The API enrollment routes are implemented but require setup before they can be used:
+
+1. Apply `apps/api/migrations/0001_provider_nodes.sql` to the Neon database.
+2. Set `DATABASE_URL` as a secret for the Cloudflare Worker.
+3. Deploy the Worker and configure Cloudflare rate limiting for enrollment routes.
+
+The Rust node agent is not yet connected to these endpoints. See [docs/API.md](docs/API.md).
+
 ## Infrastructure cost policy
 
 The baseline architecture targets **US$0/month** by staying within Cloudflare Workers Free and static Pages hosting, while using Neon and Tigris under their own free-tier limits. Cloudflare Containers and Workers Paid are explicitly excluded. Read [docs/COSTS.md](docs/COSTS.md) before adding or enabling any infrastructure service.
@@ -51,7 +62,9 @@ Free tiers have quotas and may change; US$0 is a design target, not a guarantee 
 
 ## Important limitations
 
-**Remote shell execution and community node enrollment are not enabled yet.** The current node agent is preflight-only. Public execution is blocked until durable node identity, authentication, tenant isolation, resource enforcement, storage, and security tests are implemented and reviewed.
+**Remote shell execution, terminal connections, and public workload scheduling are not enabled.** Node enrollment is only the first control-plane milestone; registration does not grant permission to execute user workloads. The node agent remains preflight-only.
+
+Public execution is blocked until tenant isolation, resource enforcement, credential rotation/revocation, storage, abuse controls, and security tests are implemented and reviewed.
 
 Community nodes are untrusted infrastructure. Rootless execution alone is not proof of isolation. Never expose a provider node to public tenants until the requirements in [docs/SECURITY.md](docs/SECURITY.md) are met.
 
