@@ -18,7 +18,7 @@ NELRoot Cloud coordinates Linux shell requests across community-operated compute
 ## Current implementation
 
 - `nelroot-cloud-core`: shared domain types, shell lifecycle, resource limits, and request validation.
-- `nelroot-cloud-node`: read-only provider capability detection, configuration validation, local preflight CLI, and local Ed25519 identity generation.
+- `nelroot-cloud-node`: provider capability detection, local Ed25519 identity, signed enrollment, secure node-token storage, and one-shot authenticated heartbeats.
 - `apps/api`: Cloudflare Worker with health reporting, Neon-backed signed node-enrollment challenge/registration endpoints, and authenticated node heartbeats.
 - `apps/api/migrations`: PostgreSQL schema for provider enrollment and node records.
 - `docs/`: architecture, security, API, provider, and infrastructure cost documentation.
@@ -32,9 +32,11 @@ Requires stable Rust.
 cargo run -p nelroot-cloud-node -- check
 cargo run -p nelroot-cloud-node -- status
 cargo run -p nelroot-cloud-node -- identity
+cargo run -p nelroot-cloud-node -- enroll --url https://YOUR-WORKER.workers.dev --name my-node
+cargo run -p nelroot-cloud-node -- heartbeat
 ```
 
-The status command reports operating system, architecture, logical CPU count, total memory when available, and agent version. The identity command creates a local Ed25519 identity without enrolling the node or contacting the API. Keep the private identity file secret.
+The status command reports operating system, architecture, logical CPU count, total memory when available, and agent version. The identity command creates a local Ed25519 identity. Enrollment signs a short-lived server challenge and stores the returned node credential in an owner-only file; heartbeat sends one authenticated status update. Keep both local credential files secret.
 
 ### Validate the workspace
 
@@ -52,7 +54,7 @@ The API enrollment routes are implemented but require setup before they can be u
 2. Set `DATABASE_URL` as a secret for the Cloudflare Worker.
 3. Deploy the Worker and configure Cloudflare rate limiting for enrollment routes.
 
-The Rust node agent is not yet connected to these endpoints. See [docs/API.md](docs/API.md).
+The Rust node agent can enroll and send one heartbeat after these endpoints are deployed. See [docs/API.md](docs/API.md) and [docs/PROVIDERS.md](docs/PROVIDERS.md).
 
 ## Infrastructure cost policy
 
