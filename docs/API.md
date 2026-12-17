@@ -13,7 +13,7 @@ Base path: `/v1`. TLS is mandatory. Node credentials are scoped to one provider 
 | POST | `/nodes/credentials/rotate` | Replace the current node token; old token becomes invalid immediately |
 | POST | `/nodes/revoke` | Revoke this node's credentials and disable further heartbeats |
 
-All node routes above require the Neon schema in `apps/api/migrations/0001_provider_nodes.sql` and `DATABASE_URL` configured as a Worker secret. If the database is absent, the route fails closed with HTTP 503.
+All node routes above require migrations `0001_provider_nodes.sql` and `0002_provider_federation.sql` (in order) and `DATABASE_URL` configured as a Worker secret. If the database is absent, the route fails closed with HTTP 503.
 
 ## Enrollment protocol
 
