@@ -2,7 +2,7 @@
 
 Community-powered Linux shell infrastructure.
 
-**Version:** 1.0.0 · **Status:** Early development
+**Version:** 0.1.0 · **Status:** Early development
 
 NELRoot Cloud coordinates Linux shell requests across community-operated compute nodes. The control plane does not execute user workloads: Linux environments run on provider machines.
 
@@ -17,27 +17,34 @@ NELRoot Cloud coordinates Linux shell requests across community-operated compute
 
 ## Current implementation
 
-The repository contains the shared Rust domain model, request validation, lifecycle types, architecture/security/API documentation, and a workspace test suite.
+- `nelroot-cloud-core`: shared domain types, shell lifecycle, resource limits, and request validation.
+- `nelroot-cloud-node`: read-only provider capability detection, configuration validation, and local preflight CLI.
+- `apps/api`: Cloudflare Workers health endpoint and explicit fail-closed responses for shell and node operations.
+- `docs/`: architecture, security, API, and provider documentation.
+- GitHub Actions: formatting, workspace tests, and Clippy.
 
-**Remote shell execution is not enabled yet.** Public execution is blocked until node identity, tenant isolation, resource enforcement, and security tests are implemented and reviewed.
-
-## Layout
-
-- `crates/cloud-core`: shared domain types and validation.
-- `apps/api`: planned Cloudflare Workers control plane.
-- `docs/`: architecture, security, and API contracts.
-
-## Development
+### Run the node preflight
 
 Requires stable Rust.
 
 ```sh
-cargo test --workspace
+cargo run -p nelroot-cloud-node -- check
+cargo run -p nelroot-cloud-node -- status
+```
+
+The status command reports operating system, architecture, logical CPU count, total memory when available, and agent version. It does not register the machine or accept workloads.
+
+### Validate the workspace
+
+```sh
 cargo fmt --all -- --check
+cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-## Security
+## Important limitations
+
+**Remote shell execution and community node enrollment are not enabled yet.** The current node agent is preflight-only. Public execution is blocked until durable node identity, authentication, tenant isolation, resource enforcement, storage, and security tests are implemented and reviewed.
 
 Community nodes are untrusted infrastructure. Rootless execution alone is not proof of isolation. Never expose a provider node to public tenants until the requirements in [docs/SECURITY.md](docs/SECURITY.md) are met.
 
