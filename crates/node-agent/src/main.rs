@@ -68,7 +68,15 @@ fn main() {
             }
             let organization_name = option_value(&args, "--organization");
             let region = option_value(&args, "--region");
-            match enroll(url, name, &identity_path, &credentials_path, provider_kind, organization_name, region) {
+            match enroll(
+                url,
+                name,
+                &identity_path,
+                &credentials_path,
+                provider_kind,
+                organization_name,
+                region,
+            ) {
                 Ok(credentials) => {
                     println!("Node enrolled successfully.");
                     println!("Node ID: {}", credentials.node_id);
