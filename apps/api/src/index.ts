@@ -27,14 +27,40 @@ const badRequest = (message: string): Response =>
   json({ error: "invalid_request", message }, 400);
 
 async function readBody(request: Request): Promise<JsonObject | null> {
-  const length = Number(request.headers.get("content-length") ?? "0");
-  if (length > 8192) return null;
+  const declaredLength = request.headers.get("content-length");
+  if (declaredLength !== null) {
+    const length = Number(declaredLength);
+    if (!Number.isFinite(length) || length < 0 || length > 8192) return null;
+  }
+  if (!request.body) return null;
+
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
   try {
-    const value: unknown = await request.json();
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > 8192) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    const value: unknown = JSON.parse(new TextDecoder().decode(bytes));
     if (!value || typeof value !== "object" || Array.isArray(value)) return null;
     return value as JsonObject;
   } catch {
     return null;
+  } finally {
+    reader.releaseLock();
   }
 }
 
