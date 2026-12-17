@@ -1,12 +1,41 @@
-# API v1 (contract)
+# API v1
 
-Base path: `/v1`. TLS is mandatory. Authenticated routes will use short-lived bearer tokens and enforce ownership server-side.
+Base path: `/v1`. TLS is mandatory. Node credentials are scoped to one provider node.
+
+## Active routes
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/health` | Service and dependency status |
+| POST | `/nodes/enrollment-challenges` | Issue a short-lived Ed25519 enrollment challenge |
+| POST | `/nodes/register` | Verify challenge signature and register a provider node |
+| POST | `/nodes/heartbeat` | Authenticate a node token and update its online status |
+
+All node routes above require the Neon schema in `apps/api/migrations/0001_provider_nodes.sql` and `DATABASE_URL` configured as a Worker secret. If the database is absent, the route fails closed with HTTP 503.
+
+## Enrollment protocol
+
+1. The agent sends its 32-byte Ed25519 public key (hex) to `POST /v1/nodes/enrollment-challenges`.
+2. The API returns a random 32-byte challenge, encoded as base64url, valid for five minutes. A public key can request at most one outstanding challenge per 30 seconds.
+3. The agent signs the decoded challenge bytes with its local private key.
+4. The agent submits the challenge ID, public key, signature, and a display name to `POST /v1/nodes/register`.
+5. The API verifies the Ed25519 signature and atomically consumes the challenge while creating the node record.
+6. The API returns a random node-scoped bearer token once. Only its SHA-256 hash is stored in Neon. The provider must store the token with owner-only file permissions.
+
+Registration creates a node in `offline` state. A successful authenticated heartbeat changes it to `online`; heartbeats are rate-limited to one persisted update every 20 seconds. Unknown, revoked, or invalid tokens receive HTTP 401.
+
+## Not enabled
+
+- Shell creation, process execution, terminal WebSockets, snapshots, and tenant access remain disabled.
+- Provider registration does not grant a node permission to execute user workloads.
+- Token rotation and a provider-facing revocation endpoint are not yet implemented; do not distribute enrollment credentials for production use until those controls are added.
+- Configure Cloudflare rate limiting for the enrollment endpoints before exposing them publicly. The per-key challenge cooldown is not a global abuse-control system.
 
 ## Planned routes
 
 | Method | Path | Purpose |
 |---|---|---|
-| POST | `/auth/register` | Register |
+| POST | `/auth/register` | Register a user |
 | POST | `/auth/login` | Login |
 | GET | `/users/me` | Current account |
 | GET | `/images` | Verified image catalog |
@@ -16,14 +45,5 @@ Base path: `/v1`. TLS is mandatory. Authenticated routes will use short-lived be
 | POST | `/shells/:id/start` | Start |
 | POST | `/shells/:id/stop` | Stop |
 | DELETE | `/shells/:id` | Delete |
-| GET | `/nodes` | Aggregate availability |
-| POST | `/nodes/register` | Register provider |
-| POST | `/nodes/heartbeat` | Authenticated heartbeat |
-
-## Current implementation status
-
-Only `GET /health` is active. Shell and node routes currently return HTTP 503 with an explicit unavailable response. They do not persist state, authenticate providers, or launch workloads.
 
 Shell creation will be asynchronous. It must return `queued` or `provisioning` until a provider confirms readiness; it must never claim `running` prematurely.
-
-The terminal transport is planned as an authenticated WebSocket protocol with input, output, resize, signal, heartbeat, and orderly-close events. Node enrollment requires durable identity, short-lived credentials, rotation, revocation, and replay protection before activation.
