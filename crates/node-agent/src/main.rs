@@ -1,11 +1,17 @@
-use nelroot_cloud_node::{default_identity_path, detect_capabilities, NodeIdentity};
+use nelroot_cloud_node::{
+    default_credentials_path, default_identity_path, detect_capabilities, enroll, heartbeat,
+    NodeIdentity,
+};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("status") | None => {
             let capabilities = detect_capabilities();
-            println!("{}", serde_json::to_string_pretty(&capabilities).expect("capabilities serialize"));
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&capabilities).expect("capabilities serialize")
+            );
         }
         Some("check") => {
             let capabilities = detect_capabilities();
@@ -21,7 +27,7 @@ fn main() {
             if capabilities.resources.memory_total_mb < 512 {
                 eprintln!("Warning: less than 512 MiB total memory detected.");
             }
-            println!("Preflight completed. This build does not register a node or accept workloads.");
+            println!("Preflight completed. This build does not accept workloads.");
         }
         Some("identity") => {
             let Some(path) = default_identity_path() else {
@@ -33,8 +39,7 @@ fn main() {
                 Ok(()) => {
                     println!("Node identity created at: {}", path.display());
                     println!("Public key: {}", identity.public_key_hex);
-                    println!("Keep this machine's identity file private. It cannot be recovered from the public key.");
-                    println!("This only creates a local identity; it does not enroll or activate the node.");
+                    println!("Keep the private identity file secret.");
                 }
                 Err(error) => {
                     eprintln!("Could not create node identity: {error}");
@@ -42,16 +47,70 @@ fn main() {
                 }
             }
         }
-        Some("help") | Some("--help") | Some("-h") => {
-            println!("ncloud-node [status|check|identity|help]");
-            println!("  status    Print locally detected node capabilities as JSON");
-            println!("  check     Run a read-only provider preflight");
-            println!("  identity  Create a local Ed25519 node identity (no network access)");
+        Some("enroll") => {
+            let Some(url) = option_value(&args, "--url") else {
+                usage_error("enroll requires --url URL and --name NAME");
+            };
+            let Some(name) = option_value(&args, "--name") else {
+                usage_error("enroll requires --url URL and --name NAME");
+            };
+            let (Some(identity_path), Some(credentials_path)) =
+                (default_identity_path(), default_credentials_path())
+            else {
+                usage_error("could not determine the user configuration directory");
+            };
+            match enroll(url, name, &identity_path, &credentials_path) {
+                Ok(credentials) => {
+                    println!("Node enrolled successfully.");
+                    println!("Node ID: {}", credentials.node_id);
+                    println!("Credentials saved securely to: {}", credentials_path.display());
+                    println!("This node is registered but cannot execute workloads.");
+                }
+                Err(error) => {
+                    eprintln!("Enrollment failed: {error}");
+                    std::process::exit(2);
+                }
+            }
         }
+        Some("heartbeat") => {
+            let Some(path) = default_credentials_path() else {
+                usage_error("could not determine the user configuration directory");
+            };
+            match heartbeat(&path) {
+                Ok(status) => println!("Node heartbeat accepted. Status: {status}"),
+                Err(error) => {
+                    eprintln!("Heartbeat failed: {error}");
+                    std::process::exit(2);
+                }
+            }
+        }
+        Some("help") | Some("--help") | Some("-h") => print_help(),
         Some(other) => {
             eprintln!("Unknown command: {other}");
-            eprintln!("Run 'ncloud-node help'.");
+            print_help();
             std::process::exit(2);
         }
     }
+}
+
+fn option_value<'a>(args: &'a [String], option: &str) -> Option<&'a str> {
+    args.windows(2)
+        .find(|pair| pair[0] == option)
+        .map(|pair| pair[1].as_str())
+}
+
+fn usage_error(message: &str) -> ! {
+    eprintln!("{message}");
+    print_help();
+    std::process::exit(2);
+}
+
+fn print_help() {
+    println!("ncloud-node [status|check|identity|enroll|heartbeat|help]");
+    println!("  status                 Print local node capabilities as JSON");
+    println!("  check                  Run a read-only provider preflight");
+    println!("  identity               Create a local Ed25519 node identity");
+    println!("  enroll --url URL --name NAME");
+    println!("                         Register this node with the control plane");
+    println!("  heartbeat              Send one authenticated node heartbeat");
 }
