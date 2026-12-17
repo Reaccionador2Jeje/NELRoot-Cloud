@@ -20,9 +20,11 @@ All node routes above require the Neon schema in `apps/api/migrations/0001_provi
 1. The agent sends its 32-byte Ed25519 public key (hex) to `POST /v1/nodes/enrollment-challenges`.
 2. The API returns a random 32-byte challenge, encoded as base64url, valid for five minutes. A public key can request at most one outstanding challenge per 30 seconds.
 3. The agent signs the decoded challenge bytes with its local private key.
-4. The agent submits the challenge ID, public key, signature, and a display name to `POST /v1/nodes/register`.
+4. The agent submits the challenge ID, public key, signature, display name, provider kind (community or professional), and optional organization/region metadata to `POST /v1/nodes/register`. Provider kind defaults to community.
 5. The API verifies the Ed25519 signature and atomically consumes the challenge while creating the node record.
 6. The API returns a random node-scoped bearer token once. Only its SHA-256 hash is stored in Neon. The provider must store the token with owner-only file permissions.
+
+Registration records provider_kind, optional organization_name and region. Community nodes receive verification_status=self_declared; professional nodes receive verification_status=pending_review. These labels are descriptive policy metadata, not workload authorization. Professional status cannot be self-approved. Apply migrations 0001_provider_nodes.sql and 0002_provider_federation.sql before deploying this API version.
 
 Registration creates a node in `offline` state. A successful authenticated heartbeat changes it to `online`; heartbeats are rate-limited to one persisted update every 20 seconds. Unknown, revoked, or invalid tokens receive HTTP 401. The provider can rotate its own token with `POST /v1/nodes/credentials/rotate`; the previous token is invalidated atomically and the new token is returned once. A provider can permanently revoke its own node with `POST /v1/nodes/revoke`; revoked nodes cannot heartbeat or rotate credentials. The `ncloud-node rotate` CLI command performs rotation and atomically replaces the local owner-only credential file. The `ncloud-node revoke` command asks for confirmation, revokes the remote token, then deletes the local credential file; the Ed25519 identity file is retained.
 
