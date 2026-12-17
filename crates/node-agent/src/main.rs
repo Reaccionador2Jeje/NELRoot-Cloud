@@ -19,7 +19,10 @@ fn main() {
             println!("OS: {}", capabilities.operating_system);
             println!("Architecture: {:?}", capabilities.architecture);
             println!("Logical CPUs: {}", capabilities.resources.logical_cpus);
-            println!("Total memory: {} MiB", capabilities.resources.memory_total_mb);
+            println!(
+                "Total memory: {} MiB",
+                capabilities.resources.memory_total_mb
+            );
             if capabilities.architecture == nelroot_cloud_node::NodeArchitecture::Unsupported {
                 eprintln!("This architecture is not supported by NELRoot Cloud 1.0.");
                 std::process::exit(2);
