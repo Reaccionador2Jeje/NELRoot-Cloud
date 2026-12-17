@@ -1,0 +1,14 @@
+[workspace]
+resolver = "2"
+members = ["crates/cloud-core"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+repository = "https://github.com/Reaccionador2Jeje/NELRoot-Cloud"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
