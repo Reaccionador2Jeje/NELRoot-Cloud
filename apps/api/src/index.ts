@@ -175,7 +175,7 @@ async function registerNode(request: Request, env: Env): Promise<Response> {
   try {
     const key = await crypto.subtle.importKey(
       "raw",
-      fromHex(publicKeyHex),
+      fromHex(publicKeyHex).buffer as ArrayBuffer,
       { name: "Ed25519" },
       false,
       ["verify"],
@@ -183,8 +183,8 @@ async function registerNode(request: Request, env: Env): Promise<Response> {
     verified = await crypto.subtle.verify(
       { name: "Ed25519" },
       key,
-      fromHex(body.signature_hex),
-      fromBase64Url(String(challenges[0].challenge)),
+      fromHex(body.signature_hex).buffer as ArrayBuffer,
+      fromBase64Url(String(challenges[0].challenge)).buffer as ArrayBuffer,
     );
   } catch {
     verified = false;
