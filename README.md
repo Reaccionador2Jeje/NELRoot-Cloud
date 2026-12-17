@@ -17,10 +17,10 @@ NELRoot Cloud coordinates Linux shell requests across community-operated compute
 
 ## Current implementation
 
-- `nelroot-cloud-core`: shared domain types, shell lifecycle, resource limits, and request validation.
-- `nelroot-cloud-node`: read-only provider capability detection, configuration validation, and local preflight CLI.
-- `apps/api`: Cloudflare Workers health endpoint and explicit fail-closed responses for shell and node operations.
-- `docs/`: architecture, security, API, and provider documentation.
+- nelroot-cloud-core: shared domain types, shell lifecycle, resource limits, and request validation.
+- nelroot-cloud-node: read-only provider capability detection, configuration validation, local preflight CLI, and local Ed25519 identity generation.
+- apps/api: Cloudflare Workers health endpoint and explicit fail-closed responses for shell and node operations.
+- docs/: architecture, security, API, provider, and infrastructure cost documentation.
 - GitHub Actions: formatting, workspace tests, and Clippy.
 
 ### Run the node preflight
@@ -30,9 +30,10 @@ Requires stable Rust.
 ```sh
 cargo run -p nelroot-cloud-node -- check
 cargo run -p nelroot-cloud-node -- status
+cargo run -p nelroot-cloud-node -- identity
 ```
 
-The status command reports operating system, architecture, logical CPU count, total memory when available, and agent version. It does not register the machine or accept workloads.
+The status command reports operating system, architecture, logical CPU count, total memory when available, and agent version. The identity command creates a local Ed25519 identity without enrolling the node or contacting the API. Keep the private identity file secret.
 
 ### Validate the workspace
 
@@ -41,6 +42,12 @@ cargo fmt --all -- --check
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 ```
+
+## Infrastructure cost policy
+
+The baseline architecture targets **US$0/month** by staying within Cloudflare Workers Free and static Pages hosting, while using Neon and Tigris under their own free-tier limits. Cloudflare Containers and Workers Paid are explicitly excluded. Read [docs/COSTS.md](docs/COSTS.md) before adding or enabling any infrastructure service.
+
+Free tiers have quotas and may change; US$0 is a design target, not a guarantee of unlimited service or availability.
 
 ## Important limitations
 
