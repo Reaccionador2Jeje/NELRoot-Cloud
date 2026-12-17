@@ -196,6 +196,17 @@ async function registerNode(request: Request, env: Env): Promise<Response> {
   const nodeToken = toBase64Url(nodeTokenBytes);
   const tokenHash = await sha256Hex(nodeToken);
   const name = body.name.trim();
+  const providerKind = body.provider_kind === undefined ? "community" : body.provider_kind;
+  if (providerKind !== "community" && providerKind !== "professional") {
+    return badRequest("provider_kind must be community or professional.");
+  }
+  const organizationName = typeof body.organization_name === "string" ? body.organization_name.trim() : "";
+  if (organizationName.length > 100) return badRequest("organization_name must be at most 100 characters.");
+  const region = typeof body.region === "string" ? body.region.trim().toLowerCase() : "";
+  if (region.length > 32 || (region && !/^[a-z0-9-]+$/.test(region))) {
+    return badRequest("region must be a short lowercase region identifier.");
+  }
+  const verificationStatus = providerKind === "professional" ? "pending_review" : "self_declared";
   const capabilities = body.capabilities && typeof body.capabilities === "object" &&
     !Array.isArray(body.capabilities) ? JSON.stringify(body.capabilities) : "{}";
   if (capabilities.length > 4096) return badRequest("capabilities exceeds 4096 characters.");
@@ -211,8 +222,9 @@ async function registerNode(request: Request, env: Env): Promise<Response> {
       RETURNING public_key_hex
     )
     INSERT INTO provider_nodes
-      (id, public_key_hex, name, status, token_hash, capabilities)
-    SELECT ${nodeId}, public_key_hex, ${name}, 'offline', ${tokenHash}, ${capabilities}::jsonb
+      (id, public_key_hex, name, status, token_hash, capabilities, provider_kind, organization_name, region, verification_status)
+    SELECT ${nodeId}, public_key_hex, ${name}, 'offline', ${tokenHash}, ${capabilities}::jsonb,
+      ${providerKind}, NULLIF(${organizationName}, ''), NULLIF(${region}, ''), ${verificationStatus}
     FROM consumed
     ON CONFLICT (public_key_hex) DO NOTHING
     RETURNING id
@@ -225,6 +237,8 @@ async function registerNode(request: Request, env: Env): Promise<Response> {
     node_id: nodeId,
     node_token: nodeToken,
     status: "offline",
+    provider_kind: providerKind,
+    verification_status: verificationStatus,
     token_notice: "This token is shown once. Store it securely; only its SHA-256 hash is stored by the control plane.",
     workloads_enabled: false,
   }, 201);
