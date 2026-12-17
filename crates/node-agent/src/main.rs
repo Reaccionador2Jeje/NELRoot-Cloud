@@ -66,7 +66,10 @@ fn main() {
                 Ok(credentials) => {
                     println!("Node enrolled successfully.");
                     println!("Node ID: {}", credentials.node_id);
-                    println!("Credentials saved securely to: {}", credentials_path.display());
+                    println!(
+                        "Credentials saved securely to: {}",
+                        credentials_path.display()
+                    );
                     println!("This node is registered but cannot execute workloads.");
                 }
                 Err(error) => {
