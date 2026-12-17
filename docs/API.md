@@ -24,7 +24,7 @@ All node routes above require the Neon schema in `apps/api/migrations/0001_provi
 5. The API verifies the Ed25519 signature and atomically consumes the challenge while creating the node record.
 6. The API returns a random node-scoped bearer token once. Only its SHA-256 hash is stored in Neon. The provider must store the token with owner-only file permissions.
 
-Registration creates a node in `offline` state. A successful authenticated heartbeat changes it to `online`; heartbeats are rate-limited to one persisted update every 20 seconds. Unknown, revoked, or invalid tokens receive HTTP 401. The provider can rotate its own token with `POST /v1/nodes/credentials/rotate`; the previous token is invalidated atomically and the new token is returned once. A provider can permanently revoke its own node with `POST /v1/nodes/revoke`; revoked nodes cannot heartbeat or rotate credentials.
+Registration creates a node in `offline` state. A successful authenticated heartbeat changes it to `online`; heartbeats are rate-limited to one persisted update every 20 seconds. Unknown, revoked, or invalid tokens receive HTTP 401. The provider can rotate its own token with `POST /v1/nodes/credentials/rotate`; the previous token is invalidated atomically and the new token is returned once. A provider can permanently revoke its own node with `POST /v1/nodes/revoke`; revoked nodes cannot heartbeat or rotate credentials. The `ncloud-node rotate` CLI command performs rotation and atomically replaces the local owner-only credential file. The `ncloud-node revoke` command asks for confirmation, revokes the remote token, then deletes the local credential file; the Ed25519 identity file is retained.
 
 ## Not enabled
 
