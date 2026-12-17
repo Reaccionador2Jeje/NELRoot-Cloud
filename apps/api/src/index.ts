@@ -1,6 +1,11 @@
+import { neon } from "@neondatabase/serverless";
+
 export interface Env {
   APP_NAME?: string;
+  DATABASE_URL?: string;
 }
+
+type JsonObject = Record<string, unknown>;
 
 const json = (body: unknown, status = 200): Response =>
   Response.json(body, {
@@ -8,6 +13,7 @@ const json = (body: unknown, status = 200): Response =>
     headers: {
       "Cache-Control": "no-store",
       "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "no-referrer",
     },
   });
 
@@ -16,6 +22,218 @@ const unavailable = (feature: string): Response =>
     error: feature + "_unavailable",
     message: "This capability is not enabled in this build. No state was changed.",
   }, 503);
+
+const badRequest = (message: string): Response =>
+  json({ error: "invalid_request", message }, 400);
+
+async function readBody(request: Request): Promise<JsonObject | null> {
+  const length = Number(request.headers.get("content-length") ?? "0");
+  if (length > 8192) return null;
+  try {
+    const value: unknown = await request.json();
+    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+    return value as JsonObject;
+  } catch {
+    return null;
+  }
+}
+
+function isHex(value: unknown, bytes: number): value is string {
+  return typeof value === "string" && new RegExp(`^[0-9a-f]{${bytes * 2}}$`, "i").test(value);
+}
+
+function fromHex(value: string): Uint8Array {
+  const bytes = new Uint8Array(value.length / 2);
+  for (let i = 0; i < bytes.length; i++) {
+    bytes[i] = Number.parseInt(value.slice(i * 2, i * 2 + 2), 16);
+  }
+  return bytes;
+}
+
+function toHex(value: Uint8Array): string {
+  return Array.from(value, byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function toBase64Url(value: Uint8Array): string {
+  let binary = "";
+  for (const byte of value) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+}
+
+function fromBase64Url(value: string): Uint8Array {
+  const base64 = value.replace(/-/g, "+").replace(/_/g, "/");
+  const padded = base64 + "=".repeat((4 - base64.length % 4) % 4);
+  const binary = atob(padded);
+  return Uint8Array.from(binary, char => char.charCodeAt(0));
+}
+
+async function sha256Hex(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return toHex(new Uint8Array(digest));
+}
+
+function getDatabase(env: Env) {
+  if (!env.DATABASE_URL) return null;
+  return neon(env.DATABASE_URL);
+}
+
+async function createEnrollmentChallenge(request: Request, env: Env): Promise<Response> {
+  const sql = getDatabase(env);
+  if (!sql) return unavailable("node_enrollment");
+  const body = await readBody(request);
+  if (!body || !isHex(body.public_key_hex, 32)) {
+    return badRequest("public_key_hex must be a 32-byte Ed25519 public key encoded as hex.");
+  }
+
+  const publicKey = body.public_key_hex.toLowerCase();
+  const recent = await sql`
+    SELECT id FROM node_enrollment_challenges
+    WHERE public_key_hex = ${publicKey}
+      AND created_at > now() - interval '30 seconds'
+      AND consumed_at IS NULL
+    LIMIT 1
+  `;
+  if (recent.length > 0) {
+    return json({ error: "challenge_rate_limited", retry_after_seconds: 30 }, 429);
+  }
+
+  const challengeId = crypto.randomUUID();
+  const challengeBytes = crypto.getRandomValues(new Uint8Array(32));
+  const challenge = toBase64Url(challengeBytes);
+  await sql`
+    INSERT INTO node_enrollment_challenges
+      (id, public_key_hex, challenge, expires_at)
+    VALUES
+      (${challengeId}, ${publicKey}, ${challenge}, now() + interval '5 minutes')
+  `;
+
+  return json({
+    challenge_id: challengeId,
+    challenge,
+    expires_in_seconds: 300,
+    signing: "Sign the decoded 32-byte challenge with the Ed25519 private key matching public_key_hex.",
+  }, 201);
+}
+
+async function registerNode(request: Request, env: Env): Promise<Response> {
+  const sql = getDatabase(env);
+  if (!sql) return unavailable("node_enrollment");
+  const body = await readBody(request);
+  if (
+    !body ||
+    typeof body.challenge_id !== "string" ||
+    !/^[0-9a-f-]{36}$/i.test(body.challenge_id) ||
+    !isHex(body.public_key_hex, 32) ||
+    !isHex(body.signature_hex, 64) ||
+    typeof body.name !== "string" ||
+    body.name.trim().length < 1 ||
+    body.name.trim().length > 64
+  ) {
+    return badRequest("Expected challenge_id, 32-byte public_key_hex, 64-byte signature_hex, and a 1-64 character name.");
+  }
+
+  const publicKeyHex = body.public_key_hex.toLowerCase();
+  const challenges = await sql`
+    SELECT challenge FROM node_enrollment_challenges
+    WHERE id = ${body.challenge_id}
+      AND public_key_hex = ${publicKeyHex}
+      AND consumed_at IS NULL
+      AND expires_at > now()
+    LIMIT 1
+  `;
+  if (challenges.length !== 1) {
+    return json({ error: "challenge_invalid_or_expired" }, 401);
+  }
+
+  let verified = false;
+  try {
+    const key = await crypto.subtle.importKey(
+      "raw",
+      fromHex(publicKeyHex),
+      { name: "Ed25519" },
+      false,
+      ["verify"],
+    );
+    verified = await crypto.subtle.verify(
+      { name: "Ed25519" },
+      key,
+      fromHex(body.signature_hex),
+      fromBase64Url(String(challenges[0].challenge)),
+    );
+  } catch {
+    verified = false;
+  }
+  if (!verified) return json({ error: "signature_invalid" }, 401);
+
+  const nodeId = crypto.randomUUID();
+  const nodeTokenBytes = crypto.getRandomValues(new Uint8Array(32));
+  const nodeToken = toBase64Url(nodeTokenBytes);
+  const tokenHash = await sha256Hex(nodeToken);
+  const name = body.name.trim();
+  const capabilities = body.capabilities && typeof body.capabilities === "object" &&
+    !Array.isArray(body.capabilities) ? JSON.stringify(body.capabilities) : "{}";
+  if (capabilities.length > 4096) return badRequest("capabilities exceeds 4096 characters.");
+
+  const inserted = await sql`
+    WITH consumed AS (
+      UPDATE node_enrollment_challenges
+      SET consumed_at = now()
+      WHERE id = ${body.challenge_id}
+        AND public_key_hex = ${publicKeyHex}
+        AND consumed_at IS NULL
+        AND expires_at > now()
+      RETURNING public_key_hex
+    )
+    INSERT INTO provider_nodes
+      (id, public_key_hex, name, status, token_hash, capabilities)
+    SELECT ${nodeId}, public_key_hex, ${name}, 'offline', ${tokenHash}, ${capabilities}::jsonb
+    FROM consumed
+    ON CONFLICT (public_key_hex) DO NOTHING
+    RETURNING id
+  `;
+  if (inserted.length !== 1) {
+    return json({ error: "challenge_already_used_or_node_exists" }, 409);
+  }
+
+  return json({
+    node_id: nodeId,
+    node_token: nodeToken,
+    status: "offline",
+    token_notice: "This token is shown once. Store it securely; only its SHA-256 hash is stored by the control plane.",
+    workloads_enabled: false,
+  }, 201);
+}
+
+async function nodeHeartbeat(request: Request, env: Env): Promise<Response> {
+  const sql = getDatabase(env);
+  if (!sql) return unavailable("node_heartbeat");
+  const authorization = request.headers.get("authorization") ?? "";
+  const match = /^Bearer ([A-Za-z0-9_-]{40,64})$/.exec(authorization);
+  if (!match) return json({ error: "unauthorized" }, 401);
+
+  const tokenHash = await sha256Hex(match[1]);
+  const updated = await sql`
+    UPDATE provider_nodes
+    SET status = 'online', last_seen_at = now()
+    WHERE token_hash = ${tokenHash}
+      AND revoked_at IS NULL
+      AND (last_seen_at IS NULL OR last_seen_at < now() - interval '20 seconds')
+    RETURNING id, name, last_seen_at
+  `;
+  if (updated.length === 1) {
+    return json({ node_id: updated[0].id, status: "online", heartbeat_interval_seconds: 30 });
+  }
+
+  const known = await sql`
+    SELECT id, status FROM provider_nodes
+    WHERE token_hash = ${tokenHash} AND revoked_at IS NULL
+    LIMIT 1
+  `;
+  if (known.length === 1) {
+    return json({ node_id: known[0].id, status: known[0].status, heartbeat_interval_seconds: 30 });
+  }
+  return json({ error: "unauthorized" }, 401);
+}
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -27,28 +245,29 @@ export default {
         status: "ok",
         service: env.APP_NAME ?? "nelroot-cloud-api",
         api_version: "v1",
-        execution_enabled: false,
-        node_enrollment_enabled: false,
+        database_configured: Boolean(env.DATABASE_URL),
+        node_enrollment_enabled: Boolean(env.DATABASE_URL),
+        workload_execution_enabled: false,
       });
     }
 
-    if (path === "/v1/shells" || path.startsWith("/v1/shells/")) {
-      if (request.method === "POST" || request.method === "DELETE") {
-        return unavailable("shell_execution");
-      }
-      return unavailable("shell_api");
+    if (path === "/v1/nodes/enrollment-challenges" && request.method === "POST") {
+      return createEnrollmentChallenge(request, env);
+    }
+    if (path === "/v1/nodes/register" && request.method === "POST") {
+      return registerNode(request, env);
+    }
+    if (path === "/v1/nodes/heartbeat" && request.method === "POST") {
+      return nodeHeartbeat(request, env);
     }
 
+    if (path === "/v1/shells" || path.startsWith("/v1/shells/")) {
+      return unavailable("shell_execution");
+    }
     if (path === "/v1/nodes" || path.startsWith("/v1/nodes/")) {
-      if (request.method === "POST") {
-        return unavailable("node_enrollment");
-      }
       return unavailable("node_registry");
     }
 
-    return json({
-      error: "not_found",
-      message: "See the API contract in docs/API.md.",
-    }, 404);
+    return json({ error: "not_found", message: "See the API contract in docs/API.md." }, 404);
   },
 };
