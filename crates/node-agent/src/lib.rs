@@ -165,7 +165,21 @@ impl NodeCredentials {
 
     pub fn load(path: &Path) -> Result<Self, IdentityError> {
         let contents = fs::read_to_string(path).map_err(|_| IdentityError::Storage)?;
-        serde_json::from_str(&contents).map_err(|_| IdentityError::Invalid)
+        let credentials: Self =
+            serde_json::from_str(&contents).map_err(|_| IdentityError::Invalid)?;
+        if credentials.node_token.len() != 43
+            || !credentials.node_token.bytes().all(|byte| {
+                byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-'
+            })
+        {
+            return Err(IdentityError::Invalid);
+        }
+        Ok(credentials)
+    }
+
+    fn replace(&self, path: &Path) -> Result<(), IdentityError> {
+        let bytes = serde_json::to_vec_pretty(self).map_err(|_| IdentityError::Storage)?;
+        write_private_replace(path, &bytes)
     }
 }
 
@@ -414,4 +428,98 @@ mod tests {
         let signature = identity.sign_challenge(b"test-challenge").unwrap();
         assert_eq!(signature.len(), 128);
     }
+}
+
+#[derive(Debug, Deserialize)]
+struct RotatedCredentialsResponse {
+    node_id: String,
+    node_token: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct RevokedResponse {
+    status: String,
+}
+
+fn control_plane_client(base: &str) -> Result<reqwest::blocking::Client, AgentError> {
+    let config = ProviderConfig {
+        control_plane_url: base.to_owned(),
+        node_name: "credential-operation".to_owned(),
+        max_cpu: 1,
+        max_memory_mb: 128,
+        accept_workloads: false,
+    };
+    config.validate()?;
+    Ok(reqwest::blocking::Client::builder()
+        .https_only(base.starts_with("https://"))
+        .timeout(std::time::Duration::from_secs(15))
+        .build()?)
+}
+
+pub fn rotate_credentials(credentials_path: &Path) -> Result<String, AgentError> {
+    let mut credentials = NodeCredentials::load(credentials_path)?;
+    let base = credentials.control_plane_url.trim_end_matches('/');
+    let client = control_plane_client(base)?;
+    let response: RotatedCredentialsResponse = client
+        .post(format!("{base}/v1/nodes/credentials/rotate"))
+        .bearer_auth(&credentials.node_token)
+        .send()?
+        .error_for_status()?
+        .json()?;
+    if response.node_id != credentials.node_id
+        || response.node_token.len() != 43
+        || !response.node_token.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-'
+        })
+    {
+        return Err(AgentError::InvalidServerResponse);
+    }
+    credentials.node_token = response.node_token;
+    credentials.replace(credentials_path)?;
+    Ok(credentials.node_id)
+}
+
+pub fn revoke_credentials(credentials_path: &Path) -> Result<String, AgentError> {
+    let credentials = NodeCredentials::load(credentials_path)?;
+    let base = credentials.control_plane_url.trim_end_matches('/');
+    let client = control_plane_client(base)?;
+    let response: RevokedResponse = client
+        .post(format!("{base}/v1/nodes/revoke"))
+        .bearer_auth(&credentials.node_token)
+        .send()?
+        .error_for_status()?
+        .json()?;
+    if response.status != "revoked" {
+        return Err(AgentError::InvalidServerResponse);
+    }
+    fs::remove_file(credentials_path).map_err(|_| IdentityError::Storage)?;
+    Ok(credentials.node_id)
+}
+
+fn write_private_replace(path: &Path, bytes: &[u8]) -> Result<(), IdentityError> {
+    let parent = path.parent().ok_or(IdentityError::Storage)?;
+    let file_name = path.file_name().ok_or(IdentityError::Storage)?;
+    let temporary = parent.join(format!(
+        ".{}.{}.tmp",
+        file_name.to_string_lossy(),
+        std::process::id()
+    ));
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(&temporary).map_err(|_| IdentityError::Storage)?;
+    if file.write_all(bytes).is_err() || file.sync_all().is_err() {
+        let _ = fs::remove_file(&temporary);
+        return Err(IdentityError::Storage);
+    }
+    drop(file);
+    if fs::rename(&temporary, path).is_err() {
+        let _ = fs::remove_file(&temporary);
+        return Err(IdentityError::Storage);
+    }
+    Ok(())
 }
