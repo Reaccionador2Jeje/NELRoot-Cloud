@@ -82,9 +82,9 @@ impl CreateShellRequest {
         let name = self.name.trim();
         if name.is_empty()
             || name.len() > 48
-            || !name
-                .chars()
-                .all(|character| character.is_ascii_alphanumeric() || character == '-' || character == '_')
+            || !name.chars().all(|character| {
+                character.is_ascii_alphanumeric() || character == '-' || character == '_'
+            })
         {
             return Err(ValidationError::InvalidName);
         }
