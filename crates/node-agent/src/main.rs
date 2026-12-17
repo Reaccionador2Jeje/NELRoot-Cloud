@@ -1,6 +1,6 @@
 use nelroot_cloud_node::{
     default_credentials_path, default_identity_path, detect_capabilities, enroll, heartbeat,
-    NodeIdentity,
+    revoke_credentials, rotate_credentials, NodeIdentity,
 };
 
 fn main() {
@@ -90,6 +90,38 @@ fn main() {
                 }
             }
         }
+        Some("rotate") => {
+            let Some(path) = default_credentials_path() else {
+                usage_error("could not determine the user configuration directory");
+            };
+            match rotate_credentials(&path) {
+                Ok(node_id) => println!("Credentials rotated successfully for node {node_id}."),
+                Err(error) => {
+                    eprintln!("Credential rotation failed: {error}");
+                    std::process::exit(2);
+                }
+            }
+        }
+        Some("revoke") => {
+            let Some(path) = default_credentials_path() else {
+                usage_error("could not determine the user configuration directory");
+            };
+            eprintln!("This permanently revokes this node's API token. Continue? [y/N]");
+            let mut confirmation = String::new();
+            if std::io::stdin().read_line(&mut confirmation).is_err()
+                || !matches!(confirmation.trim(), "y" | "Y" | "yes" | "YES")
+            {
+                println!("Revocation cancelled.");
+                return;
+            }
+            match revoke_credentials(&path) {
+                Ok(node_id) => println!("Node {node_id} revoked. Local credentials removed."),
+                Err(error) => {
+                    eprintln!("Node revocation failed: {error}");
+                    std::process::exit(2);
+                }
+            }
+        }
         Some("help") | Some("--help") | Some("-h") => print_help(),
         Some(other) => {
             eprintln!("Unknown command: {other}");
@@ -112,11 +144,13 @@ fn usage_error(message: &str) -> ! {
 }
 
 fn print_help() {
-    println!("ncloud-node [status|check|identity|enroll|heartbeat|help]");
+    println!("ncloud-node [status|check|identity|enroll|heartbeat|rotate|revoke|help]");
     println!("  status                 Print local node capabilities as JSON");
     println!("  check                  Run a read-only provider preflight");
     println!("  identity               Create a local Ed25519 node identity");
     println!("  enroll --url URL --name NAME");
     println!("                         Register this node with the control plane");
     println!("  heartbeat              Send one authenticated node heartbeat");
+    println!("  rotate                 Rotate this node's API token and update local credentials");
+    println!("  revoke                 Permanently revoke this node (asks for confirmation)");
 }
