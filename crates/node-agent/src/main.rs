@@ -62,7 +62,13 @@ fn main() {
             else {
                 usage_error("could not determine the user configuration directory");
             };
-            match enroll(url, name, &identity_path, &credentials_path) {
+            let provider_kind = option_value(&args, "--provider-kind").unwrap_or("community");
+            if provider_kind != "community" && provider_kind != "professional" {
+                usage_error("--provider-kind must be community or professional");
+            }
+            let organization_name = option_value(&args, "--organization");
+            let region = option_value(&args, "--region");
+            match enroll(url, name, &identity_path, &credentials_path, provider_kind, organization_name, region) {
                 Ok(credentials) => {
                     println!("Node enrolled successfully.");
                     println!("Node ID: {}", credentials.node_id);
@@ -148,8 +154,9 @@ fn print_help() {
     println!("  status                 Print local node capabilities as JSON");
     println!("  check                  Run a read-only provider preflight");
     println!("  identity               Create a local Ed25519 node identity");
-    println!("  enroll --url URL --name NAME");
-    println!("                         Register this node with the control plane");
+    println!("  enroll --url URL --name NAME [--provider-kind community|professional]");
+    println!("         [--organization NAME] [--region REGION]");
+    println!("                         Register a community or professional provider node");
     println!("  heartbeat              Send one authenticated node heartbeat");
     println!("  rotate                 Rotate this node's API token and update local credentials");
     println!("  revoke                 Permanently revoke this node (asks for confirmation)");
