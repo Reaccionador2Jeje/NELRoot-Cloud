@@ -262,6 +262,9 @@ pub fn enroll(
     node_name: &str,
     identity_path: &Path,
     credentials_path: &Path,
+    provider_kind: &str,
+    organization_name: Option<&str>,
+    region: Option<&str>,
 ) -> Result<NodeCredentials, AgentError> {
     if credentials_path.exists() {
         return Err(IdentityError::AlreadyExists.into());
@@ -300,6 +303,9 @@ pub fn enroll(
             "public_key_hex": identity.public_key_hex,
             "signature_hex": signature_hex,
             "name": node_name,
+            "provider_kind": provider_kind,
+            "organization_name": organization_name,
+            "region": region,
             "capabilities": capabilities,
         }))
         .send()?
