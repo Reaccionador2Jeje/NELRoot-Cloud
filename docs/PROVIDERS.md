@@ -57,7 +57,7 @@ The API returns a node-scoped token once. The agent stores it in ~/.config/nelro
     ./target/release/nelroot-cloud-node rotate
     ./target/release/nelroot-cloud-node revoke
 
-Heartbeat is currently a one-shot command; use the provider's service manager/timer only after installing a reviewed unit file. Automatic service installation is not yet shipped. Rotation replaces the token; revocation permanently disables that node identity.
+Heartbeat is currently a one-shot command. A systemd oneshot service and 30-second timer are provided in deploy/systemd. Install the agent binary at /usr/local/bin/nelroot-cloud-node, create a dedicated nelroot-cloud system user, enroll as that user so credentials live in its home directory, then install both unit files into /etc/systemd/system and enable the timer with systemctl enable --now nelroot-cloud-heartbeat.timer. The timer maintains the provider heartbeat; it does not execute tenant workloads. Rotation replaces the token; revocation permanently disables that node identity.
 
 ## Current limitations
 
