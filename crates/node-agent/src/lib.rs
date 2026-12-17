@@ -248,6 +248,9 @@ pub fn enroll(
     identity_path: &Path,
     credentials_path: &Path,
 ) -> Result<NodeCredentials, AgentError> {
+    if credentials_path.exists() {
+        return Err(IdentityError::AlreadyExists.into());
+    }
     let base = control_plane_url.trim().trim_end_matches('/');
     let config = ProviderConfig {
         control_plane_url: base.to_owned(),
