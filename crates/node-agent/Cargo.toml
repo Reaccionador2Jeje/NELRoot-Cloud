@@ -1,0 +1,11 @@
+[package]
+name = "nelroot-cloud-node"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Community provider node preflight and capability reporting for NELRoot Cloud"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
