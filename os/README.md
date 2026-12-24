@@ -1,4 +1,10 @@
-# Debian cloud-node operating system
+# Colosal Linux
+
+Colosal Linux is the Debian 13-based operating-system distribution for personal and community Linux cloud nodes. Its **Colossal Sleep** mechanism drains a node and hands workloads to other healthy nodes before the local computer suspends. A sleeping computer cannot execute VPS workloads itself.
+
+See [Colosal Linux architecture and sleep design](../docs/COLOSAL_LINUX.md) for its lifecycle, safety rules, personal/community modes, and visual direction.
+
+---
 
 This directory contains the first installable operating-system layer for the community cloud. It is built on Debian 13 (trixie) and distributed as a Debian Installer network-boot bundle, not as a custom kernel or a prebuilt ISO.
 
