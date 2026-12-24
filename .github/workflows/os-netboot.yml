@@ -32,6 +32,5 @@ jobs:
           ! grep -Eq 'partman-auto|partman/confirm|passwd/user-password|passwd/root-password' os/netboot/preseed.cfg
           grep -q 'preseed/url=' os/netboot/build.sh
           grep -q 'incus' os/netboot/preseed.cfg
-          grep -q 'bootstrap.sh' os/netboot/build.sh
-          grep -q 'verify.sh' os/netboot/build.sh
-          ! grep -q '__BOOTSTRAP_URL__' os/netboot/preseed.cfg
+          grep -q 's|__BOOTSTRAP_URL__|' os/netboot/build.sh
+          grep -q 's|__VERIFY_URL__|' os/netboot/build.sh
