@@ -1,0 +1,39 @@
+name: OS netboot validation
+
+on:
+  push:
+    paths:
+      - "os/**"
+      - "docs/NETBOOT.md"
+      - "docs/NODE_SECURITY.md"
+      - ".github/workflows/os-netboot.yml"
+  pull_request:
+    paths:
+      - "os/**"
+      - "docs/NETBOOT.md"
+      - "docs/NODE_SECURITY.md"
+      - ".github/workflows/os-netboot.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check shell syntax
+        run: |
+          bash -n os/netboot/build.sh
+          bash -n os/node/bootstrap.sh
+          bash -n os/node/verify.sh
+      - name: Check executable scripts
+        run: |
+          test -x os/netboot/build.sh
+          test -x os/node/bootstrap.sh
+          test -x os/node/verify.sh
+      - name: Check installer safety invariants
+        run: |
+          ! grep -Eq 'partman-auto|partman/confirm|passwd/user-password|passwd/root-password' os/netboot/preseed.cfg
+          grep -q 'preseed/url=' os/netboot/build.sh
+          grep -q 'incus' os/netboot/preseed.cfg
