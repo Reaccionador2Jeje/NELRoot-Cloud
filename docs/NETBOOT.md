@@ -8,7 +8,7 @@ The first operating-system delivery is a Debian 13 (trixie) amd64 network-boot b
 sudo apt-get install curl tar gzip coreutils findutils
 git clone https://github.com/Reaccionador2Jeje/NELRoot-Cloud.git
 cd NELRoot-Cloud
-./os/netboot/build.sh http://192.168.1.10/preseed.cfg
+bash os/netboot/build.sh http://192.168.1.10/preseed.cfg
 ```
 
 Replace the sample URL with the address of an HTTP server reachable from the installer. The output directory is `dist/netboot/`.
