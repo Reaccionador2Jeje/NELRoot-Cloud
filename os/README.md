@@ -15,7 +15,7 @@ This directory contains the first installable operating-system layer for the com
 Run on Debian/Ubuntu with `curl`, `tar`, `gzip`, `find`, and `sha256sum` installed:
 
 ```sh
-./os/netboot/build.sh http://192.168.1.10/preseed.cfg
+bash os/netboot/build.sh http://192.168.1.10/preseed.cfg
 ```
 
 Replace the example address with an HTTP URL reachable by machines booting the installer. The output is written to `dist/netboot/`. Copy its contents to a TFTP root and serve `preseed.cfg` over HTTP. Configure DHCP/PXE to point clients at the TFTP bootloader supplied by Debian's archive.
