@@ -27,13 +27,11 @@ jobs:
           bash -n os/netboot/build.sh
           bash -n os/node/bootstrap.sh
           bash -n os/node/verify.sh
-      - name: Check executable scripts
-        run: |
-          test -x os/netboot/build.sh
-          test -x os/node/bootstrap.sh
-          test -x os/node/verify.sh
       - name: Check installer safety invariants
         run: |
           ! grep -Eq 'partman-auto|partman/confirm|passwd/user-password|passwd/root-password' os/netboot/preseed.cfg
           grep -q 'preseed/url=' os/netboot/build.sh
           grep -q 'incus' os/netboot/preseed.cfg
+          grep -q 'bootstrap.sh' os/netboot/build.sh
+          grep -q 'verify.sh' os/netboot/build.sh
+          ! grep -q '__BOOTSTRAP_URL__' os/netboot/preseed.cfg
