@@ -13,7 +13,7 @@ The name and visual identity refer to monumental data-center infrastructure and 
 - Offer personal-cloud and community-provider operation profiles.
 - Let a laptop or desktop sleep without making its local compute magically remain available.
 
-## The Colossal Sleep mechanism
+## The Colosal Sleep mechanism
 
 A powered-off or suspended computer cannot execute containers, virtual machines, network services, or storage tasks. Colosal Sleep is therefore a **workload handoff and host power-management protocol**, not a trick that keeps a sleeping CPU running.
 
