@@ -30,9 +30,6 @@ if systemctl list-unit-files incus.service --no-legend 2>/dev/null | grep -q '^i
   systemctl enable --now incus.service
 fi
 
-install -d -m 0755 /usr/local/sbin
-install -m 0755 "$(readlink -f "$0")" /usr/local/sbin/nelroot-cloud-node-bootstrap
-
 echo
 echo "Host prerequisites installed."
 echo "Next: inspect storage and networking, then run 'sudo incus admin init' interactively."
